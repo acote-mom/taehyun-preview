@@ -112,6 +112,10 @@
   #sheetHead { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
   #sheetHandle { display:flex; justify-content:center; padding:0 0 6px; }
   #sheetHandle .handleBar { width:44px; height:5px; border-radius:999px; background:rgba(255,255,255,.45); }
+  /* grid drag handle (same look/behavior as the editor sheet) */
+  #gridHead { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+  #gridHandle { display:flex; justify-content:center; padding:0 0 6px; }
+  #gridHandle .handleBar { width:44px; height:5px; border-radius:999px; background:rgba(255,255,255,.45); }
   /* grid button, top-right corner of the stage */
   #gridBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:12px; z-index:7; height:40px; padding:0 14px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:rgba(56,189,248,.42); color:#fff; font-size:14px; font-weight:700; letter-spacing:.08em; cursor:pointer; text-shadow:0 1px 4px rgba(0,0,0,.35); box-shadow:0 3px 10px rgba(0,0,0,.25); }
   #gridBtn:active { transform:scale(.94); background:rgba(56,189,248,.65); }
@@ -205,7 +209,10 @@
 
 <div class="modal" id="gridModal">
   <div class="panelBg"><img class="panelBgImg" alt=""></div>
-  <h2>写真一覧</h2>
+  <div id="gridHead">
+    <div id="gridHandle"><div class="handleBar"></div></div>
+    <h2>写真一覧</h2>
+  </div>
   <div id="gridWrap"></div>
   <div class="rowBtns">
     <button class="abtn primary" id="gridCloseBtn" type="button">もどる</button>
@@ -763,51 +770,60 @@ document.getElementById("gridBtn").addEventListener("pointerdown", (e) => { e.st
 document.getElementById("gridBtn").addEventListener("click", () => { openGrid(); });
 document.getElementById("gridCloseBtn").addEventListener("click", () => { closeGridAndResume(); });
 
-/* ---------- editor: drag the handle / header down to retract the sheet ---------- */
+/* ---------- sheets: drag the handle / header down to retract ---------- */
+/* one shared implementation: the editor closes with exactly the もどる
+   semantics (cancelEditor), the grid with its close action
+   (closeGridAndResume). The drag starts only from the handle/header zone,
+   so tile taps, x buttons and scrolling the tile area are unaffected. */
 const editorEl = document.getElementById("editor");
 const sheetHead = document.getElementById("sheetHead");
+const gridHead = document.getElementById("gridHead");
 function cancelEditor() {
   renderCaption(); /* discard unsaved typing, restore the saved caption */
   closeEditorAndResume();
 }
-let sheetDrag = null;
-let sheetSnapTimer = null;
-sheetHead.addEventListener("pointerdown", (e) => {
-  if (!editorEl.classList.contains("open")) return;
-  if (e.button !== undefined && e.button > 0) return;
-  if (sheetSnapTimer) { clearTimeout(sheetSnapTimer); sheetSnapTimer = null; }
-  sheetDrag = { pointerId: e.pointerId, startY: e.clientY, dy: 0 };
-  editorEl.style.transition = "none";
-  try { sheetHead.setPointerCapture(e.pointerId); } catch (err) {}
-});
-sheetHead.addEventListener("pointermove", (e) => {
-  if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
-  const dy = Math.max(0, e.clientY - sheetDrag.startY);
-  sheetDrag.dy = dy;
-  editorEl.style.transform = "translateY(" + dy + "px)";
-});
-function endSheetDrag(e) {
-  if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
-  const dy = sheetDrag.dy;
-  sheetDrag = null;
-  if (dy > 80) {
-    /* dragged far enough: close with exactly the もどる semantics */
-    editorEl.style.transform = "";
-    editorEl.style.transition = "";
-    cancelEditor();
-  } else {
-    /* short drag: snap back with a short transition */
-    editorEl.style.transition = "transform .25s ease";
-    editorEl.style.transform = "translateY(0px)";
-    sheetSnapTimer = setTimeout(() => {
-      editorEl.style.transform = "";
-      editorEl.style.transition = "";
-      sheetSnapTimer = null;
-    }, 260);
+function attachSheetDrag(headEl, sheetEl, onClose) {
+  let drag = null;
+  let snapTimer = null;
+  headEl.addEventListener("pointerdown", (e) => {
+    if (!sheetEl.classList.contains("open")) return;
+    if (e.button !== undefined && e.button > 0) return;
+    if (snapTimer) { clearTimeout(snapTimer); snapTimer = null; }
+    drag = { pointerId: e.pointerId, startY: e.clientY, dy: 0 };
+    sheetEl.style.transition = "none";
+    try { headEl.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  headEl.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dy = Math.max(0, e.clientY - drag.startY);
+    drag.dy = dy;
+    sheetEl.style.transform = "translateY(" + dy + "px)";
+  });
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dy = drag.dy;
+    drag = null;
+    if (dy > 80) {
+      /* dragged far enough: close with the sheet's own close action */
+      sheetEl.style.transform = "";
+      sheetEl.style.transition = "";
+      onClose();
+    } else {
+      /* short drag: snap back with a short transition */
+      sheetEl.style.transition = "transform .25s ease";
+      sheetEl.style.transform = "translateY(0px)";
+      snapTimer = setTimeout(() => {
+        sheetEl.style.transform = "";
+        sheetEl.style.transition = "";
+        snapTimer = null;
+      }, 260);
+    }
   }
+  headEl.addEventListener("pointerup", endDrag);
+  headEl.addEventListener("pointercancel", endDrag);
 }
-sheetHead.addEventListener("pointerup", endSheetDrag);
-sheetHead.addEventListener("pointercancel", endSheetDrag);
+attachSheetDrag(sheetHead, editorEl, cancelEditor);
+attachSheetDrag(gridHead, gridModal, closeGridAndResume);
 
 /* ---------- Korean conversion (on-device) ---------- */
 const KR_DICT = {
