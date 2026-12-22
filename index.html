@@ -35,9 +35,9 @@
   #bubble.pop { animation:pop .3s ease; }
   @keyframes pop { 0%{ scale:.85; } 60%{ scale:1.06; } 100%{ scale:1; } }
   /* anniversary overlay */
-  #anniOverlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none; z-index:5; padding:0 26px; }
+  #anniOverlay { position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none; z-index:8; padding:0 26px; }
   #anniOverlay.show { display:flex; }
-  #anniText { position:relative; font-family:"Snell Roundhand","Apple Chancery","Playfair Display","Shippori Mincho","Hiragino Mincho ProN",Georgia,serif; font-weight:700; font-size:34px; line-height:1.55; text-align:center; word-break:keep-all; overflow-wrap:break-word; white-space:pre-wrap; background:linear-gradient(100deg,#ffffff 15%,#ffe9a8 35%,#ffffff 50%,#ffd7ec 65%,#ffffff 85%); background-size:220% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; animation:anniShine 2.8s linear infinite; filter:drop-shadow(0 2px 8px rgba(0,0,0,.55)) drop-shadow(0 0 18px rgba(255,220,150,.35)); }
+  #anniText { position:relative; max-width:100%; box-sizing:border-box; font-family:"Snell Roundhand","Apple Chancery","Playfair Display","Shippori Mincho","Hiragino Mincho ProN",Georgia,serif; font-weight:700; font-size:34px; line-height:1.55; text-align:center; word-break:keep-all; overflow-wrap:break-word; white-space:pre-wrap; background:linear-gradient(100deg,#ffffff 15%,#ffe9a8 35%,#ffffff 50%,#ffd7ec 65%,#ffffff 85%); background-size:220% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; animation:anniShine 2.8s linear infinite; filter:drop-shadow(0 2px 8px rgba(0,0,0,.55)) drop-shadow(0 0 18px rgba(255,220,150,.35)); }
   @keyframes anniShine { 0% { background-position:180% center; } 100% { background-position:-80% center; } }
   #anniText::before, #anniText::after { content:"\2726"; position:absolute; font-size:18px; color:#ffe9a8; -webkit-text-fill-color:#ffe9a8; animation:anniTwinkle 1.6s ease-in-out infinite; }
   #anniText::before { top:-16px; left:-22px; }
