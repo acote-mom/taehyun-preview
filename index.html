@@ -52,7 +52,7 @@
   #anniText::before { top:-16px; left:-22px; }
   #anniText::after { bottom:-14px; right:-20px; animation-delay:.8s; }
   @keyframes anniTwinkle { 0%,100% { opacity:.15; transform:scale(.7) rotate(0deg); } 50% { opacity:1; transform:scale(1.15) rotate(25deg); } }
-  #anniBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:12px; z-index:7; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(10,16,26,.35); color:#fff; font-size:18px; line-height:1; cursor:pointer; display:none; align-items:center; justify-content:center; padding:0; }
+  #anniBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:82px; z-index:7; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(10,16,26,.35); color:#fff; font-size:18px; line-height:1; cursor:pointer; display:none; align-items:center; justify-content:center; padding:0; }
   #anniBtn.show { display:flex; }
   #anniBtn:active { transform:scale(.94); }
   /* anniversary settings (inside editor) */
@@ -101,6 +101,33 @@
   #photoMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:5px; text-align:center; }
   #toast { position:fixed; left:50%; bottom:110px; transform:translateX(-50%) translateY(20px); background:rgba(13,22,34,.92); border:1px solid rgba(125,211,252,.6); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; opacity:0; pointer-events:none; transition:all .3s ease; z-index:40; white-space:nowrap; }
   #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  /* panel photo background (editor sheet & grid): a random gallery photo
+     sits under a strong dark overlay so text and controls stay readable;
+     the layer never intercepts taps */
+  .panelBg { position:absolute; inset:0; border-radius:22px 22px 0 0; overflow:hidden; pointer-events:none; z-index:0; }
+  .panelBgImg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.35; }
+  .panelBg::after { content:""; position:absolute; inset:0; background:rgba(10,16,26,.52); }
+  .modal > *:not(.panelBg) { position:relative; z-index:1; }
+  /* editor drag handle */
+  #sheetHead { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+  #sheetHandle { display:flex; justify-content:center; padding:0 0 6px; }
+  #sheetHandle .handleBar { width:44px; height:5px; border-radius:999px; background:rgba(255,255,255,.45); }
+  /* grid button, top-right corner of the stage */
+  #gridBtn { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 10px); right:12px; z-index:7; height:40px; padding:0 14px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:rgba(56,189,248,.42); color:#fff; font-size:14px; font-weight:700; letter-spacing:.08em; cursor:pointer; text-shadow:0 1px 4px rgba(0,0,0,.35); box-shadow:0 3px 10px rgba(0,0,0,.25); }
+  #gridBtn:active { transform:scale(.94); background:rgba(56,189,248,.65); }
+  /* photo grid */
+  #gridWrap { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .gitem { position:relative; aspect-ratio:3/4; border-radius:8px; overflow:hidden; cursor:pointer; background:#12222f; }
+  .gitem img { width:100%; height:100%; object-fit:cover; display:block; }
+  .gitem .badge { position:absolute; left:4px; bottom:4px; background:rgba(56,189,248,.92); color:#06283d; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; }
+  .gitem .del { position:absolute; top:4px; right:4px; width:26px; height:26px; border-radius:50%; border:none; background:rgba(0,0,0,.65); color:#fff; font-size:14px; cursor:pointer; line-height:1; z-index:1; padding:0; }
+  .gitem .delConfirm { position:absolute; inset:0; background:rgba(6,20,32,.84); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; z-index:2; }
+  .gitem .delConfirm .q { font-size:13px; font-weight:700; color:#fff; }
+  .gitem .delConfirm .delRow { display:flex; gap:6px; }
+  .gitem .delYes { background:#e11d48; border:none; color:#fff; border-radius:999px; font-size:12px; font-weight:700; padding:6px 12px; cursor:pointer; }
+  .gitem .delNo { background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:999px; font-size:12px; padding:6px 12px; cursor:pointer; }
+  .gitem.addTile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:26px; color:#7dd3fc; border:2px dashed rgba(125,211,252,.6); background:rgba(56,189,248,.07); }
+  .gitem.addTile .addLbl { font-size:10px; font-weight:700; }
 </style>
 </head>
 <body>
@@ -112,6 +139,7 @@
   <div id="captionBand"><div id="captionText"></div></div>
   <div id="anniOverlay"><div id="anniText"></div></div>
   <button id="anniBtn" type="button" aria-label="記念日のメッセージをもう一度見る">✨</button>
+  <button id="gridBtn" type="button" aria-label="写真一覧">▦ 一覧</button>
   <button id="prevBtn" class="navBtn" type="button" aria-label="前へ">‹</button>
   <button id="nextBtn" class="navBtn" type="button" aria-label="次へ">›</button>
   <div id="mascot">
@@ -121,7 +149,11 @@
 </div>
 
 <div class="modal" id="editor">
-  <h2>文字を入れる</h2>
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <div id="sheetHead">
+    <div id="sheetHandle"><div class="handleBar"></div></div>
+    <h2>文字を入れる</h2>
+  </div>
   <textarea id="capInput" placeholder="この写真に入れたい文字を書いてね" maxlength="60"></textarea>
   <div class="fontGrid" id="fontGrid">
     <button class="fontOpt f-mincho" data-font="f-mincho">おかえり<small>明朝</small></button>
@@ -168,6 +200,15 @@
       </div>
     </div>
     <div id="anniList"></div>
+  </div>
+</div>
+
+<div class="modal" id="gridModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2>写真一覧</h2>
+  <div id="gridWrap"></div>
+  <div class="rowBtns">
+    <button class="abtn primary" id="gridCloseBtn" type="button">もどる</button>
   </div>
 </div>
 
@@ -329,6 +370,7 @@ document.getElementById("stage").addEventListener("pointerdown", (e) => {
   if (e.target.closest("#mascot")) return;
   if (e.target.closest("#anniBtn")) return;
   if (e.target.closest(".navBtn")) return;
+  if (e.target.closest("#gridBtn")) return;
   openEditor();
 });
 function closeEditorAndResume() {
@@ -369,6 +411,7 @@ function openEditor() {
   refreshFontSel(); refreshPreview();
   setPhotoMsg(""); updatePhotoControls();
   modalOpen = true; stopTimer();
+  setPanelBg(document.getElementById("editor"));
   document.getElementById("stage").classList.add("editing");
   document.getElementById("editor").classList.add("open");
 }
@@ -377,8 +420,7 @@ document.querySelectorAll(".fontOpt").forEach(b => {
   b.addEventListener("click", () => { editFont = b.dataset.font; refreshFontSel(); refreshPreview(); });
 });
 document.getElementById("editCancelBtn").addEventListener("click", () => {
-  renderCaption(); /* discard unsaved typing, restore the saved caption */
-  closeEditorAndResume();
+  cancelEditor();
 });
 document.getElementById("capSaveBtn").addEventListener("click", () => {
   const p = photos[currentIdx];
@@ -399,6 +441,7 @@ const deleteYesBtn = document.getElementById("deleteYesBtn");
 const deleteNoBtn = document.getElementById("deleteNoBtn");
 const photoMsg = document.getElementById("photoMsg");
 let deleteArmed = false;
+let photoAddFrom = "editor";
 function currentPhoto() { return photos[currentIdx]; }
 function isAddedPhoto(photo) {
   return !!photo && addedPhotos.some(item => item.id === photo.id);
@@ -457,6 +500,7 @@ function processPhotoFile(file) {
 addPhotoBtn.addEventListener("click", () => {
   setPhotoMsg("");
   resetDeleteConfirm();
+  photoAddFrom = "editor";
   photoInput.click();
 });
 photoInput.addEventListener("change", async () => {
@@ -469,7 +513,7 @@ photoInput.addEventListener("change", async () => {
     const entry = { id: makeAddedId(), src: src };
     const nextAdded = addedPhotos.concat(entry);
     if (!saveJSON(LS_ADDED, nextAdded)) {
-      setPhotoMsg("いっぱいで追加できなかったよ");
+      if (photoAddFrom === "grid") toast("いっぱいで追加できなかったよ"); else setPhotoMsg("いっぱいで追加できなかったよ");
       return;
     }
     addedPhotos.push(entry);
@@ -480,11 +524,11 @@ photoInput.addEventListener("change", async () => {
     orderPos = order.length - 1;
     anniDismissed = true;
     hideAnniOverlay();
-    closeEditorAndResume();
+    if (photoAddFrom === "grid") closeGridAndResume(); else closeEditorAndResume();
     showPhoto(idx, false);
     toast("写真を追加したよ");
   } catch (e) {
-    setPhotoMsg("その写真は追加できなかったよ");
+    if (photoAddFrom === "grid") toast("その写真は追加できなかったよ"); else setPhotoMsg("その写真は追加できなかったよ");
   } finally {
     addPhotoBtn.disabled = false;
   }
@@ -500,7 +544,12 @@ deletePhotoBtn.addEventListener("click", () => {
 deleteNoBtn.addEventListener("click", () => {
   updatePhotoControls();
 });
-function removePhotoFromShow(photo) {
+/* shared core of photo removal: storage (LS_ADDED / LS_HIDDEN) is updated by
+   the caller; this splices the photo out of the rotation, drops its caption,
+   keeps firstIdx pointing at a surviving photo, and returns the index the
+   stage should show (the current photo if it survives, otherwise the next
+   one in the old rotation order) */
+function removePhotoFromRotation(photo) {
   const oldOrderIds = order.map(i => photos[i] && photos[i].id);
   const orderIndex = oldOrderIds.indexOf(photo.id);
   let targetId = null;
@@ -511,6 +560,8 @@ function removePhotoFromShow(photo) {
     }
   }
   const firstPhotoId = photos[firstIdx] && photos[firstIdx].id;
+  const currentId = photos[currentIdx] && photos[currentIdx].id;
+  const wasCurrent = currentId === photo.id;
   const photoIdx = photos.findIndex(item => item.id === photo.id);
   if (photoIdx >= 0) photos.splice(photoIdx, 1);
   if (captions[photo.id]) {
@@ -519,7 +570,9 @@ function removePhotoFromShow(photo) {
   }
   const remainingIds = oldOrderIds.filter(id => id && id !== photo.id);
   order = remainingIds.map(id => photos.findIndex(item => item.id === id)).filter(i => i >= 0);
-  let targetIdx = photos.findIndex(item => item.id === targetId);
+  let targetIdx = -1;
+  if (!wasCurrent && currentId) targetIdx = photos.findIndex(item => item.id === currentId);
+  if (targetIdx < 0) targetIdx = photos.findIndex(item => item.id === targetId);
   if (targetIdx < 0) targetIdx = 0;
   if (firstPhotoId && firstPhotoId !== photo.id) {
     const newFirstIdx = photos.findIndex(item => item.id === firstPhotoId);
@@ -531,6 +584,10 @@ function removePhotoFromShow(photo) {
   if (orderPos < 0) { order.unshift(targetIdx); orderPos = 0; }
   anniDismissed = true;
   hideAnniOverlay();
+  return targetIdx;
+}
+function removePhotoFromShow(photo) {
+  const targetIdx = removePhotoFromRotation(photo);
   resetDeleteConfirm();
   closeEditorAndResume();
   showPhoto(targetIdx, false);
@@ -565,6 +622,192 @@ deleteYesBtn.addEventListener("click", () => {
   }
   removePhotoFromShow(photo);
 });
+
+/* ---------- random translucent photo background for the panels ----------
+   each time the editor sheet or the grid opens, a random photo from the
+   current rotation becomes the panel background, under the strong dark
+   overlay of .panelBg, so text and controls stay clearly readable; the
+   layer itself never intercepts taps (pointer-events:none) */
+function setPanelBg(modalEl) {
+  if (!modalEl || !photos.length) return;
+  const img = modalEl.querySelector(".panelBgImg");
+  if (!img) return;
+  const p = photos[Math.floor(Math.random() * photos.length)];
+  if (p) img.src = p.src;
+}
+
+/* ---------- photo grid （一覧） ---------- */
+const gridModal = document.getElementById("gridModal");
+const gridWrap = document.getElementById("gridWrap");
+let pendingGridDeleteId = null;
+let gridOpen = false;
+function renderGrid() {
+  gridWrap.innerHTML = "";
+  order.forEach((photoIdx) => {
+    const p = photos[photoIdx];
+    if (!p) return;
+    const item = document.createElement("div");
+    item.className = "gitem";
+    const img = document.createElement("img");
+    img.src = p.src; img.alt = "";
+    item.appendChild(img);
+    if (captions[p.id] && captions[p.id].text) {
+      const badge = document.createElement("span");
+      badge.className = "badge"; badge.textContent = "文字入り";
+      item.appendChild(badge);
+    }
+    const del = document.createElement("button");
+    del.className = "del"; del.type = "button"; del.textContent = "×";
+    del.setAttribute("aria-label", "この写真を消す");
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (photos.length <= 1) { toast("最後の1枚は消せないよ"); return; }
+      pendingGridDeleteId = p.id;
+      renderGrid();
+    });
+    item.appendChild(del);
+    if (pendingGridDeleteId === p.id) {
+      const cf = document.createElement("div");
+      cf.className = "delConfirm";
+      const q = document.createElement("div");
+      q.className = "q"; q.textContent = "消す？";
+      cf.appendChild(q);
+      const row = document.createElement("div");
+      row.className = "delRow";
+      const yes = document.createElement("button");
+      yes.className = "delYes"; yes.type = "button"; yes.textContent = "消す";
+      yes.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const photo = photos.find(x => x.id === pendingGridDeleteId);
+        pendingGridDeleteId = null;
+        if (!photo) { renderGrid(); return; }
+        if (photos.length <= 1) { renderGrid(); toast("最後の1枚は消せないよ"); return; }
+        if (isAddedPhoto(photo)) {
+          /* added photos are removed from storage entirely */
+          const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
+          if (!saveJSON(LS_ADDED, nextAdded)) { toast("消せなかったよ"); renderGrid(); return; }
+          addedPhotos = nextAdded;
+        } else {
+          /* built-ins are hidden via taehyun_hidden_v1, same as the editor delete */
+          if (hiddenBuiltins.indexOf(photo.id) < 0) {
+            const nextHidden = hiddenBuiltins.concat(photo.id);
+            if (!saveJSON(LS_HIDDEN, nextHidden)) { toast("消せなかったよ"); renderGrid(); return; }
+            hiddenBuiltins = nextHidden;
+          }
+        }
+        const targetIdx = removePhotoFromRotation(photo);
+        showPhoto(targetIdx, true);
+        renderGrid();
+        toast("写真を消したよ");
+      });
+      const no = document.createElement("button");
+      no.className = "delNo"; no.type = "button"; no.textContent = "やめる";
+      no.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pendingGridDeleteId = null;
+        renderGrid();
+      });
+      row.appendChild(yes); row.appendChild(no);
+      cf.appendChild(row);
+      cf.addEventListener("click", (e) => { e.stopPropagation(); });
+      item.appendChild(cf);
+    }
+    item.addEventListener("click", () => { jumpToPhoto(photoIdx); });
+    gridWrap.appendChild(item);
+  });
+  const addTile = document.createElement("div");
+  addTile.className = "gitem addTile";
+  const plus = document.createElement("div");
+  plus.textContent = "＋";
+  const lbl = document.createElement("div");
+  lbl.className = "addLbl"; lbl.textContent = "写真を追加";
+  addTile.appendChild(plus); addTile.appendChild(lbl);
+  addTile.addEventListener("click", () => {
+    photoAddFrom = "grid";
+    photoInput.click();
+  });
+  gridWrap.appendChild(addTile);
+}
+function jumpToPhoto(photoIdx) {
+  const pos = order.indexOf(photoIdx);
+  if (pos >= 0) orderPos = pos;
+  if (anniMsg && photoIdx === firstIdx) {
+    /* jumping to the first remaining photo on a special day shows its
+       message again, just like the first view; any other jump dismisses it */
+    anniDismissed = false;
+    showPhoto(photoIdx, true);
+    closeGridAndResume();
+    showAnniOverlay();
+  } else {
+    anniDismissed = true;
+    hideAnniOverlay();
+    showPhoto(photoIdx, true);
+    closeGridAndResume();
+  }
+}
+function openGrid() {
+  pendingGridDeleteId = null;
+  renderGrid();
+  setPanelBg(gridModal);
+  gridOpen = true;
+  modalOpen = true; stopTimer();
+  gridModal.classList.add("open");
+}
+function closeGridAndResume() {
+  gridModal.classList.remove("open");
+  gridOpen = false;
+  modalOpen = false;
+  startTimer();
+}
+document.getElementById("gridBtn").addEventListener("pointerdown", (e) => { e.stopPropagation(); });
+document.getElementById("gridBtn").addEventListener("click", () => { openGrid(); });
+document.getElementById("gridCloseBtn").addEventListener("click", () => { closeGridAndResume(); });
+
+/* ---------- editor: drag the handle / header down to retract the sheet ---------- */
+const editorEl = document.getElementById("editor");
+const sheetHead = document.getElementById("sheetHead");
+function cancelEditor() {
+  renderCaption(); /* discard unsaved typing, restore the saved caption */
+  closeEditorAndResume();
+}
+let sheetDrag = null;
+let sheetSnapTimer = null;
+sheetHead.addEventListener("pointerdown", (e) => {
+  if (!editorEl.classList.contains("open")) return;
+  if (e.button !== undefined && e.button > 0) return;
+  if (sheetSnapTimer) { clearTimeout(sheetSnapTimer); sheetSnapTimer = null; }
+  sheetDrag = { pointerId: e.pointerId, startY: e.clientY, dy: 0 };
+  editorEl.style.transition = "none";
+  try { sheetHead.setPointerCapture(e.pointerId); } catch (err) {}
+});
+sheetHead.addEventListener("pointermove", (e) => {
+  if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
+  const dy = Math.max(0, e.clientY - sheetDrag.startY);
+  sheetDrag.dy = dy;
+  editorEl.style.transform = "translateY(" + dy + "px)";
+});
+function endSheetDrag(e) {
+  if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
+  const dy = sheetDrag.dy;
+  sheetDrag = null;
+  if (dy > 80) {
+    /* dragged far enough: close with exactly the もどる semantics */
+    editorEl.style.transform = "";
+    editorEl.style.transition = "";
+    cancelEditor();
+  } else {
+    /* short drag: snap back with a short transition */
+    editorEl.style.transition = "transform .25s ease";
+    editorEl.style.transform = "translateY(0px)";
+    sheetSnapTimer = setTimeout(() => {
+      editorEl.style.transform = "";
+      editorEl.style.transition = "";
+      sheetSnapTimer = null;
+    }, 260);
+  }
+}
+sheetHead.addEventListener("pointerup", endSheetDrag);
+sheetHead.addEventListener("pointercancel", endSheetDrag);
 
 /* ---------- Korean conversion (on-device) ---------- */
 const KR_DICT = {
