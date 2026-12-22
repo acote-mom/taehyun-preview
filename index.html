@@ -137,6 +137,12 @@
   #delModal h2 { font-size:18px; }
   #delImg { display:block; width:100%; max-height:58dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
   #delConfirmBtn { background:#e11d48; border-color:#fb7185; color:#fff; }
+  /* bulk delete (all added photos) button at the bottom of the grid + its panel */
+  #bulkDeleteBtn.isEmpty { opacity:.45; }
+  #bulkDelModal { z-index:30; }
+  #bulkDelModal h2 { font-size:18px; }
+  #bulkDelCount { text-align:center; font-size:14px; margin-bottom:4px; }
+  #bulkDelConfirmBtn { background:#e11d48; border-color:#fb7185; color:#fff; }
 </style>
 </head>
 <body>
@@ -218,6 +224,9 @@
   </div>
   <div id="gridWrap"></div>
   <div class="rowBtns">
+    <button class="abtn danger" id="bulkDeleteBtn" type="button">追加した写真を全部消す</button>
+  </div>
+  <div class="rowBtns">
     <button class="abtn primary" id="gridCloseBtn" type="button">もどる</button>
   </div>
 </div>
@@ -239,6 +248,16 @@
   <div class="rowBtns">
     <button class="abtn" id="delCancelBtn" type="button">やめる</button>
     <button class="abtn" id="delConfirmBtn" type="button">消す</button>
+  </div>
+</div>
+
+<div class="modal" id="bulkDelModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2>追加した写真を全部消しますか?</h2>
+  <p id="bulkDelCount"></p>
+  <div class="rowBtns">
+    <button class="abtn" id="bulkDelCancelBtn" type="button">やめる</button>
+    <button class="abtn" id="bulkDelConfirmBtn" type="button">全部消す</button>
   </div>
 </div>
 
@@ -766,6 +785,98 @@ document.getElementById("delConfirmBtn").addEventListener("click", () => {
 document.getElementById("delCancelBtn").addEventListener("click", () => {
   closeDeleteConfirm();
 });
+/* ---------- bulk delete: remove every user-added photo at once ----------
+   the button sits at the very bottom of the grid, after all the photo
+   tiles; with no added photos it is dimmed and
+   tapping it just explains so in a toast. Otherwise a confirm panel in
+   the same style as the delete-confirm panel (random-photo .panelBg
+   background) asks first, showing how many photos will go. Confirming
+   removes every taehyun_added_v1 entry and those photos' captions, while
+   built-in photos and the hidden list stay exactly as they are */
+const bulkDeleteBtn = document.getElementById("bulkDeleteBtn");
+const bulkDelModal = document.getElementById("bulkDelModal");
+const bulkDelCount = document.getElementById("bulkDelCount");
+function refreshBulkDeleteBtn() {
+  bulkDeleteBtn.classList.toggle("isEmpty", addedPhotos.length === 0);
+}
+function openBulkDeleteConfirm() {
+  if (!addedPhotos.length) { toast("追加した写真はないよ"); return; }
+  bulkDelCount.textContent = addedPhotos.length + "枚あるよ";
+  setPanelBg(bulkDelModal);
+  modalOpen = true; stopTimer();
+  bulkDelModal.classList.add("open");
+}
+function closeBulkDeleteConfirm() {
+  bulkDelModal.classList.remove("open");
+}
+bulkDeleteBtn.addEventListener("click", () => { openBulkDeleteConfirm(); });
+document.getElementById("bulkDelCancelBtn").addEventListener("click", () => {
+  closeBulkDeleteConfirm();
+});
+document.getElementById("bulkDelConfirmBtn").addEventListener("click", () => {
+  if (!addedPhotos.length) { closeBulkDeleteConfirm(); refreshBulkDeleteBtn(); return; }
+  if (!saveJSON(LS_ADDED, [])) {
+    closeBulkDeleteConfirm();
+    toast("消せなかったよ");
+    renderGrid();
+    return;
+  }
+  const removedIds = {};
+  addedPhotos.forEach(item => { removedIds[item.id] = true; });
+  addedPhotos = [];
+  let capChanged = false;
+  Object.keys(captions).forEach(id => {
+    if (removedIds[id]) { delete captions[id]; capChanged = true; }
+  });
+  if (capChanged) saveJSON(LS_CAP, captions);
+  Object.keys(fpCache).forEach(id => { if (removedIds[id]) delete fpCache[id]; });
+  const oldOrderIds = order.map(i => photos[i] && photos[i].id);
+  const currentId = photos[currentIdx] && photos[currentIdx].id;
+  const firstPhotoId = photos[firstIdx] && photos[firstIdx].id;
+  const currentRemoved = !!removedIds[currentId];
+  for (let i = photos.length - 1; i >= 0; i--) {
+    if (removedIds[photos[i].id]) photos.splice(i, 1);
+  }
+  if (!photos.length) {
+    /* never leave the gallery empty (same fallback as at load time):
+       bring the built-ins back rather than showing nothing at all */
+    hiddenBuiltins = [];
+    saveJSON(LS_HIDDEN, hiddenBuiltins);
+    BUILTIN.forEach((src, i) => photos.push({ id: "b" + i, src: src }));
+  }
+  const remainingIds = oldOrderIds.filter(id => id && photos.some(p => p.id === id));
+  /* if the stage photo was removed, advance to the next surviving photo
+     in the old rotation order, like the single-photo delete does */
+  let targetId = null;
+  if (!currentRemoved && currentId) targetId = currentId;
+  if (!targetId) {
+    const curPos = oldOrderIds.indexOf(currentId);
+    for (let k = 1; k <= oldOrderIds.length; k++) {
+      const cand = oldOrderIds[(curPos + k) % oldOrderIds.length];
+      if (cand && photos.some(p => p.id === cand)) { targetId = cand; break; }
+    }
+  }
+  if (!targetId) targetId = photos[0].id;
+  order = remainingIds.map(id => photos.findIndex(item => item.id === id)).filter(i => i >= 0);
+  if (!order.length) order = photos.map((_, i) => i);
+  const targetIdx = photos.findIndex(item => item.id === targetId);
+  if (firstPhotoId && !removedIds[firstPhotoId]) {
+    const nf = photos.findIndex(item => item.id === firstPhotoId);
+    firstIdx = nf >= 0 ? nf : targetIdx;
+  } else {
+    firstIdx = targetIdx;
+  }
+  orderPos = order.indexOf(targetIdx);
+  if (orderPos < 0) { order.unshift(targetIdx); orderPos = 0; }
+  if (currentRemoved) {
+    anniDismissed = true;
+    hideAnniOverlay();
+    showPhoto(targetIdx, true);
+  }
+  closeBulkDeleteConfirm();
+  renderGrid();
+  toast("追加した写真を全部消したよ");
+});
 
 /* ---------- random translucent photo background for the panels ----------
    each time the editor sheet or the grid opens, a random photo from the
@@ -785,6 +896,7 @@ const gridModal = document.getElementById("gridModal");
 const gridWrap = document.getElementById("gridWrap");
 let gridOpen = false;
 function renderGrid() {
+  refreshBulkDeleteBtn();
   gridWrap.innerHTML = "";
   /* the add tile is always first (top-left) in the grid */
   const addTile = document.createElement("div");
