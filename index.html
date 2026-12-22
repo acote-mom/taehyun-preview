@@ -36,6 +36,11 @@
   #bubble .gloss { display:block; font-size:11px; font-weight:400; color:#0284c7; margin-top:2px; }
   #bubble.pop { animation:pop .3s ease; }
   @keyframes pop { 0%{ scale:.85; } 60%{ scale:1.06; } 100%{ scale:1; } }
+  /* prev / next buttons */
+  .navBtn { position:absolute; top:50%; transform:translateY(-50%); z-index:7; width:46px; height:46px; border-radius:50%; border:1px solid rgba(255,255,255,.55); background:rgba(56,189,248,.42); color:#fff; font-size:28px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; text-shadow:0 1px 4px rgba(0,0,0,.35); box-shadow:0 3px 10px rgba(0,0,0,.25); }
+  .navBtn:active { transform:translateY(-50%) scale(.93); background:rgba(56,189,248,.65); }
+  #prevBtn { left:10px; }
+  #nextBtn { right:10px; }
   /* anniversary overlay */
   #anniOverlay { position:absolute; inset:0; display:none; align-items:flex-start; justify-content:center; pointer-events:none; z-index:8; padding:0 26px; padding-top:56vh; padding-top:56dvh; }
   #anniOverlay.show { display:flex; }
@@ -91,6 +96,9 @@
   .abtn.primary { background:#38bdf8; border-color:#7dd3fc; color:#06283d; }
   .abtn:active { transform:scale(.97); }
   #krNote { font-size:11px; color:#fbbf24; min-height:14px; margin-top:4px; text-align:center; }
+  .photoBtns { margin-top:10px; }
+  .abtn.danger { border-color:rgba(248,113,113,.65); color:#fecaca; }
+  #photoMsg { font-size:12px; color:#fbbf24; min-height:16px; margin-top:5px; text-align:center; }
   #toast { position:fixed; left:50%; bottom:110px; transform:translateX(-50%) translateY(20px); background:rgba(13,22,34,.92); border:1px solid rgba(125,211,252,.6); color:#fff; padding:10px 18px; border-radius:999px; font-size:14px; opacity:0; pointer-events:none; transition:all .3s ease; z-index:40; white-space:nowrap; }
   #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 </style>
@@ -104,6 +112,8 @@
   <div id="captionBand"><div id="captionText"></div></div>
   <div id="anniOverlay"><div id="anniText"></div></div>
   <button id="anniBtn" type="button" aria-label="記念日のメッセージをもう一度見る">✨</button>
+  <button id="prevBtn" class="navBtn" type="button" aria-label="前へ">‹</button>
+  <button id="nextBtn" class="navBtn" type="button" aria-label="次へ">›</button>
   <div id="mascot">
     <div id="bubble"></div>
     <img id="mascotImg" alt="">
@@ -127,6 +137,14 @@
     <button class="abtn" id="editCancelBtn">もどる</button>
     <button class="abtn primary" id="capSaveBtn">保存する</button>
   </div>
+  <div class="rowBtns photoBtns">
+    <button class="abtn" id="addPhotoBtn" type="button">写真を追加</button>
+    <button class="abtn danger" id="deletePhotoBtn" type="button" style="display:none">この写真を消す</button>
+    <button class="abtn danger" id="deleteYesBtn" type="button" style="display:none">消す</button>
+    <button class="abtn" id="deleteNoBtn" type="button" style="display:none">やめる</button>
+  </div>
+  <input id="photoInput" type="file" accept="image/*" style="display:none">
+  <div id="photoMsg"></div>
   <button id="anniOpenBtn" type="button">記念日を追加</button>
   <div id="anniPanel">
     <h3>記念日のメッセージ</h3>
@@ -162,6 +180,7 @@ const MASCOT_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAdkAAAIACAYAAA
 const LS_CAP = "taehyun_captions_v1";
 const LS_ANNI = "taehyun_anniversaries_v1";
 const LS_ANNI_OVR = "taehyun_anni_overrides_v1";
+const LS_ADDED = "taehyun_added_v1";
 
 /* ---------- data ---------- */
 function loadJSON(key, fallback) {
@@ -172,8 +191,28 @@ function saveJSON(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); return true; }
   catch (e) { return false; }
 }
-let captions = loadJSON(LS_CAP, {});           // id -> {text, font}
-const photos = BUILTIN.map((src, i) => ({ id: "b" + i, src: src }));
+let captions = loadJSON(LS_CAP, {});           // stable photo id -> {text, font}; built-ins are b0, b1, ...
+function addedPhotoId(src) {
+  let h = 2166136261;
+  const text = String(src || "");
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return "a_" + (h >>> 0).toString(36) + "_" + text.length;
+}
+function normalizeAddedPhotos(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = {}, out = [];
+  raw.forEach(item => {
+    const src = typeof item === "string" ? item : (item && item.src);
+    if (!src || typeof src !== "string" || src.indexOf("data:image/") !== 0) return;
+    let id = (item && typeof item.id === "string" && item.id) ? item.id : addedPhotoId(src);
+    if (seen[id]) id = id + "_" + out.length;
+    seen[id] = true;
+    out.push({ id: id, src: src });
+  });
+  return out;
+}
+let addedPhotos = normalizeAddedPhotos(loadJSON(LS_ADDED, []));
+const photos = BUILTIN.map((src, i) => ({ id: "b" + i, src: src })).concat(addedPhotos);
 
 /* ---------- slideshow ---------- */
 const slideA = document.getElementById("slideA");
@@ -231,6 +270,13 @@ function nextPhoto() {
   if (orderPos >= order.length) newOrder(currentIdx);
   showPhoto(order[orderPos], false);
 }
+function prevPhoto() {
+  anniDismissed = true;
+  hideAnniOverlay();
+  orderPos--;
+  if (orderPos < 0) orderPos = order.length - 1;
+  showPhoto(order[orderPos], false);
+}
 function startTimer() {
   stopTimer();
   if (!modalOpen) {
@@ -239,11 +285,26 @@ function startTimer() {
 }
 function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 
+/* ---------- prev / next buttons ---------- */
+const prevBtn = document.getElementById("prevBtn");
+const nextBtn = document.getElementById("nextBtn");
+prevBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); });
+nextBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); });
+prevBtn.addEventListener("click", () => {
+  prevPhoto();
+  stopTimer(); startTimer();
+});
+nextBtn.addEventListener("click", () => {
+  nextPhoto();
+  stopTimer(); startTimer();
+});
+
 /* ---------- tap photo -> editor ---------- */
 document.getElementById("stage").addEventListener("pointerdown", (e) => {
   if (modalOpen) return;
   if (e.target.closest("#mascot")) return;
   if (e.target.closest("#anniBtn")) return;
+  if (e.target.closest(".navBtn")) return;
   openEditor();
 });
 function closeEditorAndResume() {
@@ -282,6 +343,7 @@ function openEditor() {
   editFont = cap ? (cap.font || "f-round") : "f-round";
   document.getElementById("krNote").textContent = "";
   refreshFontSel(); refreshPreview();
+  setPhotoMsg(""); updatePhotoControls();
   modalOpen = true; stopTimer();
   document.getElementById("stage").classList.add("editing");
   document.getElementById("editor").classList.add("open");
@@ -303,6 +365,153 @@ document.getElementById("capSaveBtn").addEventListener("click", () => {
   renderCaption();
   toast("保存したよ");
   closeEditorAndResume();
+});
+
+/* ---------- photo add / delete (inside the editor; stage stays button-free) ---------- */
+const addPhotoBtn = document.getElementById("addPhotoBtn");
+const photoInput = document.getElementById("photoInput");
+const deletePhotoBtn = document.getElementById("deletePhotoBtn");
+const deleteYesBtn = document.getElementById("deleteYesBtn");
+const deleteNoBtn = document.getElementById("deleteNoBtn");
+const photoMsg = document.getElementById("photoMsg");
+let deleteArmed = false;
+function currentPhoto() { return photos[currentIdx]; }
+function isAddedPhoto(photo) {
+  return !!photo && addedPhotos.some(item => item.id === photo.id);
+}
+function setPhotoMsg(msg) { photoMsg.textContent = msg || ""; }
+function resetDeleteConfirm() {
+  deleteArmed = false;
+  deletePhotoBtn.textContent = "この写真を消す";
+  deletePhotoBtn.disabled = false;
+  deleteYesBtn.style.display = "none";
+  deleteNoBtn.style.display = "none";
+}
+function updatePhotoControls() {
+  const added = isAddedPhoto(currentPhoto());
+  deletePhotoBtn.style.display = added ? "" : "none";
+  resetDeleteConfirm();
+}
+function makeAddedId() {
+  return "a_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+}
+function processPhotoFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error("no file")); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("image load failed"));
+      img.onload = () => {
+        try {
+          const maxDim = 900;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", 0.7));
+        } catch (e) { reject(e); }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+addPhotoBtn.addEventListener("click", () => {
+  setPhotoMsg("");
+  resetDeleteConfirm();
+  photoInput.click();
+});
+photoInput.addEventListener("change", async () => {
+  const file = photoInput.files && photoInput.files[0];
+  photoInput.value = "";
+  if (!file) return;
+  addPhotoBtn.disabled = true;
+  try {
+    const src = await processPhotoFile(file);
+    const entry = { id: makeAddedId(), src: src };
+    const nextAdded = addedPhotos.concat(entry);
+    if (!saveJSON(LS_ADDED, nextAdded)) {
+      setPhotoMsg("いっぱいで追加できなかったよ");
+      return;
+    }
+    addedPhotos.push(entry);
+    photos.push(entry);
+    const idx = photos.indexOf(entry);
+    order = order.filter(i => i !== idx);
+    order.push(idx);
+    orderPos = order.length - 1;
+    anniDismissed = true;
+    hideAnniOverlay();
+    closeEditorAndResume();
+    showPhoto(idx, false);
+    toast("写真を追加したよ");
+  } catch (e) {
+    setPhotoMsg("その写真は追加できなかったよ");
+  } finally {
+    addPhotoBtn.disabled = false;
+  }
+});
+deletePhotoBtn.addEventListener("click", () => {
+  if (!isAddedPhoto(currentPhoto())) return;
+  deleteArmed = true;
+  deletePhotoBtn.textContent = "本当に消す?";
+  deletePhotoBtn.disabled = true;
+  deleteYesBtn.style.display = "";
+  deleteNoBtn.style.display = "";
+});
+deleteNoBtn.addEventListener("click", () => {
+  updatePhotoControls();
+});
+deleteYesBtn.addEventListener("click", () => {
+  const photo = currentPhoto();
+  if (!deleteArmed || !isAddedPhoto(photo)) return;
+  const oldOrderIds = order.map(i => photos[i] && photos[i].id);
+  const orderIndex = oldOrderIds.indexOf(photo.id);
+  let targetId = null;
+  if (orderIndex >= 0 && oldOrderIds.length > 1) targetId = oldOrderIds[(orderIndex + 1) % oldOrderIds.length];
+  if (!targetId || targetId === photo.id) {
+    for (let i = 0; i < photos.length; i++) {
+      if (photos[i].id !== photo.id) { targetId = photos[i].id; break; }
+    }
+  }
+  const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
+  if (!saveJSON(LS_ADDED, nextAdded)) {
+    setPhotoMsg("消せなかったよ");
+    updatePhotoControls();
+    return;
+  }
+  addedPhotos = nextAdded;
+  const firstPhotoId = photos[firstIdx] && photos[firstIdx].id;
+  const photoIdx = photos.findIndex(item => item.id === photo.id);
+  if (photoIdx >= 0) photos.splice(photoIdx, 1);
+  if (captions[photo.id]) {
+    delete captions[photo.id];
+    saveJSON(LS_CAP, captions);
+  }
+  const remainingIds = oldOrderIds.filter(id => id && id !== photo.id);
+  order = remainingIds.map(id => photos.findIndex(item => item.id === id)).filter(i => i >= 0);
+  let targetIdx = photos.findIndex(item => item.id === targetId);
+  if (targetIdx < 0) targetIdx = 0;
+  if (firstPhotoId && firstPhotoId !== photo.id) {
+    const newFirstIdx = photos.findIndex(item => item.id === firstPhotoId);
+    if (newFirstIdx >= 0) firstIdx = newFirstIdx;
+  } else if (firstPhotoId === photo.id) {
+    firstIdx = targetIdx;
+  }
+  orderPos = order.indexOf(targetIdx);
+  if (orderPos < 0) { order.unshift(targetIdx); orderPos = 0; }
+  anniDismissed = true;
+  hideAnniOverlay();
+  resetDeleteConfirm();
+  closeEditorAndResume();
+  showPhoto(targetIdx, false);
+  toast("写真を消したよ");
 });
 
 /* ---------- Korean conversion (on-device) ---------- */
