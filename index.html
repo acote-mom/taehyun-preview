@@ -132,6 +132,10 @@
   .gitem .delNo { background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:999px; font-size:12px; padding:6px 12px; cursor:pointer; }
   .gitem.addTile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:26px; color:#7dd3fc; border:2px dashed rgba(125,211,252,.6); background:rgba(56,189,248,.07); }
   .gitem.addTile .addLbl { font-size:10px; font-weight:700; }
+  /* duplicate-confirm panel: floats over the editor / grid sheets */
+  #dupModal { z-index:30; }
+  #dupModal h2 { font-size:18px; }
+  #dupImg { display:block; max-width:72%; max-height:42dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
 </style>
 </head>
 <body>
@@ -216,6 +220,16 @@
   <div id="gridWrap"></div>
   <div class="rowBtns">
     <button class="abtn primary" id="gridCloseBtn" type="button">もどる</button>
+  </div>
+</div>
+
+<div class="modal" id="dupModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2>これ一緒だけど載せる?</h2>
+  <img id="dupImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn" id="dupNoBtn" type="button">やめる</button>
+    <button class="abtn primary" id="dupYesBtn" type="button">載せる</button>
   </div>
 </div>
 
@@ -510,6 +524,105 @@ addPhotoBtn.addEventListener("click", () => {
   photoAddFrom = "editor";
   photoInput.click();
 });
+/* ---------- duplicate check on photo add ----------
+   the candidate is compared against every photo currently in the gallery
+   (built-ins + added) with a pixel fingerprint: both are drawn onto a
+   tiny 16x16 grayscale canvas and the average per-pixel difference must
+   stay under a small tolerance, so the same photo re-saved / re-encoded
+   (the add flow itself re-encodes to JPEG) still counts as the same
+   photo, while a genuinely different photo does not match */
+const fpCache = {};
+function photoFingerprint(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const S = 16;
+        const canvas = document.createElement("canvas");
+        canvas.width = S;
+        canvas.height = S;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, S, S);
+        const data = ctx.getImageData(0, 0, S, S).data;
+        const fp = new Array(S * S);
+        for (let i = 0; i < S * S; i++) {
+          const o = i * 4;
+          fp[i] = Math.round(data[o] * 0.299 + data[o + 1] * 0.587 + data[o + 2] * 0.114);
+        }
+        resolve(fp);
+      } catch (e) { resolve(null); }
+    };
+    img.src = src;
+  });
+}
+function fingerprintsMatch(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+  return diff / a.length <= 10;
+}
+async function isDuplicatePhoto(src) {
+  const cand = await photoFingerprint(src);
+  if (!cand) return false;
+  for (const p of photos) {
+    if (!Object.prototype.hasOwnProperty.call(fpCache, p.id)) {
+      fpCache[p.id] = await photoFingerprint(p.src);
+    }
+    if (fingerprintsMatch(cand, fpCache[p.id])) return true;
+  }
+  return false;
+}
+/* the shared tail of the add flow (used directly for new photos, and from
+   the duplicate-confirm panel's noseru button): saves the entry, puts it
+   on the stage and closes whichever panel the add started from */
+function commitAddPhoto(entry) {
+  const nextAdded = addedPhotos.concat(entry);
+  if (!saveJSON(LS_ADDED, nextAdded)) {
+    if (photoAddFrom === "grid") toast("いっぱいで追加できなかったよ"); else setPhotoMsg("いっぱいで追加できなかったよ");
+    return;
+  }
+  addedPhotos.push(entry);
+  photos.push(entry);
+  const idx = photos.indexOf(entry);
+  order = order.filter(i => i !== idx);
+  order.push(idx);
+  orderPos = order.length - 1;
+  anniDismissed = true;
+  hideAnniOverlay();
+  if (photoAddFrom === "grid") closeGridAndResume(); else closeEditorAndResume();
+  showPhoto(idx, false);
+  toast("写真を追加したよ");
+}
+/* duplicate-confirm panel: shown instead of adding when the picked photo
+   looks the same as one already in the gallery; it floats over the panel
+   the add started from (editor / grid stay open underneath, slideshow
+   stays paused), with the same random-photo .panelBg background as the
+   other sheets; either choice returns to that pre-add state, and noseru
+   runs the normal add flow from there */
+let pendingDupEntry = null;
+const dupModal = document.getElementById("dupModal");
+const dupImg = document.getElementById("dupImg");
+function openDupConfirm(entry) {
+  pendingDupEntry = entry;
+  dupImg.src = entry.src;
+  setPanelBg(dupModal);
+  modalOpen = true; stopTimer();
+  dupModal.classList.add("open");
+}
+function closeDupConfirm() {
+  dupModal.classList.remove("open");
+  dupImg.src = "";
+  pendingDupEntry = null;
+}
+document.getElementById("dupYesBtn").addEventListener("click", () => {
+  const entry = pendingDupEntry;
+  closeDupConfirm();
+  if (entry) commitAddPhoto(entry);
+});
+document.getElementById("dupNoBtn").addEventListener("click", () => {
+  closeDupConfirm();
+});
 photoInput.addEventListener("change", async () => {
   const file = photoInput.files && photoInput.files[0];
   photoInput.value = "";
@@ -518,22 +631,11 @@ photoInput.addEventListener("change", async () => {
   try {
     const src = await processPhotoFile(file);
     const entry = { id: makeAddedId(), src: src };
-    const nextAdded = addedPhotos.concat(entry);
-    if (!saveJSON(LS_ADDED, nextAdded)) {
-      if (photoAddFrom === "grid") toast("いっぱいで追加できなかったよ"); else setPhotoMsg("いっぱいで追加できなかったよ");
+    if (await isDuplicatePhoto(src)) {
+      openDupConfirm(entry);
       return;
     }
-    addedPhotos.push(entry);
-    photos.push(entry);
-    const idx = photos.indexOf(entry);
-    order = order.filter(i => i !== idx);
-    order.push(idx);
-    orderPos = order.length - 1;
-    anniDismissed = true;
-    hideAnniOverlay();
-    if (photoAddFrom === "grid") closeGridAndResume(); else closeEditorAndResume();
-    showPhoto(idx, false);
-    toast("写真を追加したよ");
+    commitAddPhoto(entry);
   } catch (e) {
     if (photoAddFrom === "grid") toast("その写真は追加できなかったよ"); else setPhotoMsg("その写真は追加できなかったよ");
   } finally {
