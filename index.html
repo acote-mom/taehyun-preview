@@ -125,17 +125,18 @@
   .gitem img { width:100%; height:100%; object-fit:cover; display:block; }
   .gitem .badge { position:absolute; left:4px; bottom:4px; background:rgba(56,189,248,.92); color:#06283d; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; }
   .gitem .del { position:absolute; top:4px; right:4px; width:26px; height:26px; border-radius:50%; border:none; background:rgba(0,0,0,.65); color:#fff; font-size:14px; cursor:pointer; line-height:1; z-index:1; padding:0; }
-  .gitem .delConfirm { position:absolute; inset:0; background:rgba(6,20,32,.84); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; z-index:2; }
-  .gitem .delConfirm .q { font-size:13px; font-weight:700; color:#fff; }
-  .gitem .delConfirm .delRow { display:flex; gap:6px; }
-  .gitem .delYes { background:#e11d48; border:none; color:#fff; border-radius:999px; font-size:12px; font-weight:700; padding:6px 12px; cursor:pointer; }
-  .gitem .delNo { background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:999px; font-size:12px; padding:6px 12px; cursor:pointer; }
   .gitem.addTile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:26px; color:#7dd3fc; border:2px dashed rgba(125,211,252,.6); background:rgba(56,189,248,.07); }
   .gitem.addTile .addLbl { font-size:10px; font-weight:700; }
   /* duplicate-confirm panel: floats over the editor / grid sheets */
   #dupModal { z-index:30; }
   #dupModal h2 { font-size:18px; }
   #dupImg { display:block; max-width:72%; max-height:42dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
+  /* delete-confirm panel: floats over the editor / grid sheets and shows
+     the photo to delete LARGE, so it is unmistakably the one being removed */
+  #delModal { z-index:30; }
+  #delModal h2 { font-size:18px; }
+  #delImg { display:block; width:100%; max-height:58dvh; margin:2px auto 10px; border-radius:14px; object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.45); background:#12222f; }
+  #delConfirmBtn { background:#e11d48; border-color:#fb7185; color:#fff; }
 </style>
 </head>
 <body>
@@ -180,8 +181,6 @@
   <div class="rowBtns photoBtns">
     <button class="abtn" id="addPhotoBtn" type="button">写真を追加</button>
     <button class="abtn danger" id="deletePhotoBtn" type="button" style="display:none">この写真を消す</button>
-    <button class="abtn danger" id="deleteYesBtn" type="button" style="display:none">消す</button>
-    <button class="abtn" id="deleteNoBtn" type="button" style="display:none">やめる</button>
   </div>
   <input id="photoInput" type="file" accept="image/*" style="display:none">
   <div id="photoMsg"></div>
@@ -230,6 +229,16 @@
   <div class="rowBtns">
     <button class="abtn" id="dupNoBtn" type="button">やめる</button>
     <button class="abtn primary" id="dupYesBtn" type="button">載せる</button>
+  </div>
+</div>
+
+<div class="modal" id="delModal">
+  <div class="panelBg"><img class="panelBgImg" alt=""></div>
+  <h2>消しますか?</h2>
+  <img id="delImg" alt="">
+  <div class="rowBtns">
+    <button class="abtn" id="delCancelBtn" type="button">やめる</button>
+    <button class="abtn" id="delConfirmBtn" type="button">消す</button>
   </div>
 </div>
 
@@ -458,35 +467,23 @@ document.getElementById("capSaveBtn").addEventListener("click", () => {
 const addPhotoBtn = document.getElementById("addPhotoBtn");
 const photoInput = document.getElementById("photoInput");
 const deletePhotoBtn = document.getElementById("deletePhotoBtn");
-const deleteYesBtn = document.getElementById("deleteYesBtn");
-const deleteNoBtn = document.getElementById("deleteNoBtn");
 const photoMsg = document.getElementById("photoMsg");
-let deleteArmed = false;
 let photoAddFrom = "editor";
 function currentPhoto() { return photos[currentIdx]; }
 function isAddedPhoto(photo) {
   return !!photo && addedPhotos.some(item => item.id === photo.id);
 }
 function setPhotoMsg(msg) { photoMsg.textContent = msg || ""; }
-function resetDeleteConfirm() {
-  deleteArmed = false;
-  deletePhotoBtn.textContent = "この写真を消す";
-  deletePhotoBtn.disabled = false;
-  deleteYesBtn.style.display = "none";
-  deleteNoBtn.style.display = "none";
-}
 function updatePhotoControls() {
   if (photos.length <= 1) {
     /* the very last remaining photo can never be deleted */
     deletePhotoBtn.style.display = "none";
-    resetDeleteConfirm();
     setPhotoMsg("最後の1枚は消せないよ");
     return;
   }
   /* added photos and built-ins alike can be deleted from the editor
      (built-ins are hidden via taehyun_hidden_v1, added ones removed) */
   deletePhotoBtn.style.display = "";
-  resetDeleteConfirm();
 }
 function makeAddedId() {
   return "a_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
@@ -520,7 +517,6 @@ function processPhotoFile(file) {
 }
 addPhotoBtn.addEventListener("click", () => {
   setPhotoMsg("");
-  resetDeleteConfirm();
   photoAddFrom = "editor";
   photoInput.click();
 });
@@ -643,15 +639,10 @@ photoInput.addEventListener("change", async () => {
   }
 });
 deletePhotoBtn.addEventListener("click", () => {
-  if (!currentPhoto() || photos.length <= 1) return;
-  deleteArmed = true;
-  deletePhotoBtn.textContent = "本当に消す?";
-  deletePhotoBtn.disabled = true;
-  deleteYesBtn.style.display = "";
-  deleteNoBtn.style.display = "";
-});
-deleteNoBtn.addEventListener("click", () => {
-  updatePhotoControls();
+  const photo = currentPhoto();
+  if (!photo) return;
+  if (photos.length <= 1) { updatePhotoControls(); return; }
+  openDeleteConfirm(photo, "editor");
 });
 /* shared core of photo removal: storage (LS_ADDED / LS_HIDDEN) is updated by
    the caller; this splices the photo out of the rotation, drops its caption,
@@ -697,39 +688,83 @@ function removePhotoFromRotation(photo) {
 }
 function removePhotoFromShow(photo) {
   const targetIdx = removePhotoFromRotation(photo);
-  resetDeleteConfirm();
   closeEditorAndResume();
   showPhoto(targetIdx, false);
   toast("写真を消したよ");
 }
-deleteYesBtn.addEventListener("click", () => {
-  const photo = currentPhoto();
-  if (!deleteArmed || !photo) return;
-  if (photos.length <= 1) { updatePhotoControls(); return; }
+/* persist a photo's removal: added photos are removed from storage
+   entirely; built-ins stay embedded in this file, so "deleting" one hides
+   it via taehyun_hidden_v1 (it leaves the rotation and the anniversary
+   message moves on to the first remaining photo). Returns false when the
+   storage write failed, in which case the photo must be kept */
+function persistPhotoRemoval(photo) {
   if (isAddedPhoto(photo)) {
-    /* added photos are removed from storage entirely */
     const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
-    if (!saveJSON(LS_ADDED, nextAdded)) {
-      setPhotoMsg("消せなかったよ");
-      updatePhotoControls();
-      return;
-    }
+    if (!saveJSON(LS_ADDED, nextAdded)) return false;
     addedPhotos = nextAdded;
   } else {
-    /* built-ins stay embedded in this file; "deleting" one hides it via
-       taehyun_hidden_v1, so it leaves the rotation and the anniversary
-       message moves on to the first remaining photo */
     if (hiddenBuiltins.indexOf(photo.id) < 0) {
       const nextHidden = hiddenBuiltins.concat(photo.id);
-      if (!saveJSON(LS_HIDDEN, nextHidden)) {
-        setPhotoMsg("消せなかったよ");
-        updatePhotoControls();
-        return;
-      }
+      if (!saveJSON(LS_HIDDEN, nextHidden)) return false;
       hiddenBuiltins = nextHidden;
     }
   }
-  removePhotoFromShow(photo);
+  return true;
+}
+/* delete-confirm panel: shown whenever a photo delete is requested (from
+   the editor's この写真を消す or a grid tile's ×); it displays the photo
+   LARGE with 「消しますか?」 so the user can be sure it is the right one.
+   It floats over the sheet the delete started from (editor / grid stay
+   open underneath, slideshow stays paused) with the same random-photo
+   .panelBg background as the other sheets; やめる just closes it and
+   leaves the previous screen untouched, 消す runs the existing delete
+   semantics and post-delete flow of the screen it came from */
+let pendingDelete = null;
+const delModal = document.getElementById("delModal");
+const delImg = document.getElementById("delImg");
+function openDeleteConfirm(photo, from) {
+  if (!photo) return;
+  if (photos.length <= 1) { toast("最後の1枚は消せないよ"); return; }
+  pendingDelete = { id: photo.id, from: from };
+  delImg.src = photo.src;
+  setPanelBg(delModal);
+  modalOpen = true; stopTimer();
+  delModal.classList.add("open");
+}
+function closeDeleteConfirm() {
+  delModal.classList.remove("open");
+  delImg.src = "";
+  pendingDelete = null;
+}
+document.getElementById("delConfirmBtn").addEventListener("click", () => {
+  const pending = pendingDelete;
+  if (!pending) { closeDeleteConfirm(); return; }
+  const photo = photos.find(x => x.id === pending.id);
+  if (!photo) { closeDeleteConfirm(); if (pending.from === "grid") renderGrid(); return; }
+  if (photos.length <= 1) {
+    closeDeleteConfirm();
+    if (pending.from === "grid") renderGrid();
+    toast("最後の1枚は消せないよ");
+    return;
+  }
+  if (!persistPhotoRemoval(photo)) {
+    closeDeleteConfirm();
+    if (pending.from === "grid") { toast("消せなかったよ"); renderGrid(); }
+    else { setPhotoMsg("消せなかったよ"); updatePhotoControls(); }
+    return;
+  }
+  closeDeleteConfirm();
+  if (pending.from === "grid") {
+    const targetIdx = removePhotoFromRotation(photo);
+    showPhoto(targetIdx, true);
+    renderGrid();
+    toast("写真を消したよ");
+  } else {
+    removePhotoFromShow(photo);
+  }
+});
+document.getElementById("delCancelBtn").addEventListener("click", () => {
+  closeDeleteConfirm();
 });
 
 /* ---------- random translucent photo background for the panels ----------
@@ -748,7 +783,6 @@ function setPanelBg(modalEl) {
 /* ---------- photo grid （一覧） ---------- */
 const gridModal = document.getElementById("gridModal");
 const gridWrap = document.getElementById("gridWrap");
-let pendingGridDeleteId = null;
 let gridOpen = false;
 function renderGrid() {
   gridWrap.innerHTML = "";
@@ -784,56 +818,9 @@ function renderGrid() {
     del.addEventListener("click", (e) => {
       e.stopPropagation();
       if (photos.length <= 1) { toast("最後の1枚は消せないよ"); return; }
-      pendingGridDeleteId = p.id;
-      renderGrid();
+      openDeleteConfirm(p, "grid");
     });
     item.appendChild(del);
-    if (pendingGridDeleteId === p.id) {
-      const cf = document.createElement("div");
-      cf.className = "delConfirm";
-      const q = document.createElement("div");
-      q.className = "q"; q.textContent = "消す？";
-      cf.appendChild(q);
-      const row = document.createElement("div");
-      row.className = "delRow";
-      const yes = document.createElement("button");
-      yes.className = "delYes"; yes.type = "button"; yes.textContent = "消す";
-      yes.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const photo = photos.find(x => x.id === pendingGridDeleteId);
-        pendingGridDeleteId = null;
-        if (!photo) { renderGrid(); return; }
-        if (photos.length <= 1) { renderGrid(); toast("最後の1枚は消せないよ"); return; }
-        if (isAddedPhoto(photo)) {
-          /* added photos are removed from storage entirely */
-          const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
-          if (!saveJSON(LS_ADDED, nextAdded)) { toast("消せなかったよ"); renderGrid(); return; }
-          addedPhotos = nextAdded;
-        } else {
-          /* built-ins are hidden via taehyun_hidden_v1, same as the editor delete */
-          if (hiddenBuiltins.indexOf(photo.id) < 0) {
-            const nextHidden = hiddenBuiltins.concat(photo.id);
-            if (!saveJSON(LS_HIDDEN, nextHidden)) { toast("消せなかったよ"); renderGrid(); return; }
-            hiddenBuiltins = nextHidden;
-          }
-        }
-        const targetIdx = removePhotoFromRotation(photo);
-        showPhoto(targetIdx, true);
-        renderGrid();
-        toast("写真を消したよ");
-      });
-      const no = document.createElement("button");
-      no.className = "delNo"; no.type = "button"; no.textContent = "やめる";
-      no.addEventListener("click", (e) => {
-        e.stopPropagation();
-        pendingGridDeleteId = null;
-        renderGrid();
-      });
-      row.appendChild(yes); row.appendChild(no);
-      cf.appendChild(row);
-      cf.addEventListener("click", (e) => { e.stopPropagation(); });
-      item.appendChild(cf);
-    }
     item.addEventListener("click", () => { jumpToPhoto(photoIdx); });
     gridWrap.appendChild(item);
   });
@@ -856,7 +843,6 @@ function jumpToPhoto(photoIdx) {
   }
 }
 function openGrid() {
-  pendingGridDeleteId = null;
   renderGrid();
   setPanelBg(gridModal);
   gridOpen = true;
