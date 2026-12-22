@@ -650,6 +650,19 @@ let pendingGridDeleteId = null;
 let gridOpen = false;
 function renderGrid() {
   gridWrap.innerHTML = "";
+  /* the add tile is always first (top-left) in the grid */
+  const addTile = document.createElement("div");
+  addTile.className = "gitem addTile";
+  const plus = document.createElement("div");
+  plus.textContent = "＋";
+  const lbl = document.createElement("div");
+  lbl.className = "addLbl"; lbl.textContent = "写真を追加";
+  addTile.appendChild(plus); addTile.appendChild(lbl);
+  addTile.addEventListener("click", () => {
+    photoAddFrom = "grid";
+    photoInput.click();
+  });
+  gridWrap.appendChild(addTile);
   order.forEach((photoIdx) => {
     const p = photos[photoIdx];
     if (!p) return;
@@ -722,18 +735,6 @@ function renderGrid() {
     item.addEventListener("click", () => { jumpToPhoto(photoIdx); });
     gridWrap.appendChild(item);
   });
-  const addTile = document.createElement("div");
-  addTile.className = "gitem addTile";
-  const plus = document.createElement("div");
-  plus.textContent = "＋";
-  const lbl = document.createElement("div");
-  lbl.className = "addLbl"; lbl.textContent = "写真を追加";
-  addTile.appendChild(plus); addTile.appendChild(lbl);
-  addTile.addEventListener("click", () => {
-    photoAddFrom = "grid";
-    photoInput.click();
-  });
-  gridWrap.appendChild(addTile);
 }
 function jumpToPhoto(photoIdx) {
   const pos = order.indexOf(photoIdx);
