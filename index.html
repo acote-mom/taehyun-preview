@@ -181,6 +181,7 @@ const LS_CAP = "taehyun_captions_v1";
 const LS_ANNI = "taehyun_anniversaries_v1";
 const LS_ANNI_OVR = "taehyun_anni_overrides_v1";
 const LS_ADDED = "taehyun_added_v1";
+const LS_HIDDEN = "taehyun_hidden_v1";
 
 /* ---------- data ---------- */
 function loadJSON(key, fallback) {
@@ -212,7 +213,19 @@ function normalizeAddedPhotos(raw) {
   return out;
 }
 let addedPhotos = normalizeAddedPhotos(loadJSON(LS_ADDED, []));
-const photos = BUILTIN.map((src, i) => ({ id: "b" + i, src: src })).concat(addedPhotos);
+/* built-in photos the user has "deleted" stay embedded in this file but
+   are hidden: their ids (b0, b1, ...) are kept in taehyun_hidden_v1 and
+   filtered out of the rotation here */
+let hiddenBuiltins = loadJSON(LS_HIDDEN, []);
+if (!Array.isArray(hiddenBuiltins)) hiddenBuiltins = [];
+hiddenBuiltins = hiddenBuiltins.filter(id => typeof id === "string");
+const hiddenSet = {};
+hiddenBuiltins.forEach(id => { hiddenSet[id] = true; });
+const photos = BUILTIN.map((src, i) => ({ id: "b" + i, src: src })).filter(p => !hiddenSet[p.id]).concat(addedPhotos);
+if (!photos.length) { /* never leave the gallery empty */
+  hiddenBuiltins = [];
+  BUILTIN.forEach((src, i) => photos.push({ id: "b" + i, src: src }));
+}
 
 /* ---------- slideshow ---------- */
 const slideA = document.getElementById("slideA");
@@ -388,8 +401,16 @@ function resetDeleteConfirm() {
   deleteNoBtn.style.display = "none";
 }
 function updatePhotoControls() {
-  const added = isAddedPhoto(currentPhoto());
-  deletePhotoBtn.style.display = added ? "" : "none";
+  if (photos.length <= 1) {
+    /* the very last remaining photo can never be deleted */
+    deletePhotoBtn.style.display = "none";
+    resetDeleteConfirm();
+    setPhotoMsg("最後の1枚は消せないよ");
+    return;
+  }
+  /* added photos and built-ins alike can be deleted from the editor
+     (built-ins are hidden via taehyun_hidden_v1, added ones removed) */
+  deletePhotoBtn.style.display = "";
   resetDeleteConfirm();
 }
 function makeAddedId() {
@@ -458,7 +479,7 @@ photoInput.addEventListener("change", async () => {
   }
 });
 deletePhotoBtn.addEventListener("click", () => {
-  if (!isAddedPhoto(currentPhoto())) return;
+  if (!currentPhoto() || photos.length <= 1) return;
   deleteArmed = true;
   deletePhotoBtn.textContent = "本当に消す?";
   deletePhotoBtn.disabled = true;
@@ -468,9 +489,7 @@ deletePhotoBtn.addEventListener("click", () => {
 deleteNoBtn.addEventListener("click", () => {
   updatePhotoControls();
 });
-deleteYesBtn.addEventListener("click", () => {
-  const photo = currentPhoto();
-  if (!deleteArmed || !isAddedPhoto(photo)) return;
+function removePhotoFromShow(photo) {
   const oldOrderIds = order.map(i => photos[i] && photos[i].id);
   const orderIndex = oldOrderIds.indexOf(photo.id);
   let targetId = null;
@@ -480,13 +499,6 @@ deleteYesBtn.addEventListener("click", () => {
       if (photos[i].id !== photo.id) { targetId = photos[i].id; break; }
     }
   }
-  const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
-  if (!saveJSON(LS_ADDED, nextAdded)) {
-    setPhotoMsg("消せなかったよ");
-    updatePhotoControls();
-    return;
-  }
-  addedPhotos = nextAdded;
   const firstPhotoId = photos[firstIdx] && photos[firstIdx].id;
   const photoIdx = photos.findIndex(item => item.id === photo.id);
   if (photoIdx >= 0) photos.splice(photoIdx, 1);
@@ -512,6 +524,35 @@ deleteYesBtn.addEventListener("click", () => {
   closeEditorAndResume();
   showPhoto(targetIdx, false);
   toast("写真を消したよ");
+}
+deleteYesBtn.addEventListener("click", () => {
+  const photo = currentPhoto();
+  if (!deleteArmed || !photo) return;
+  if (photos.length <= 1) { updatePhotoControls(); return; }
+  if (isAddedPhoto(photo)) {
+    /* added photos are removed from storage entirely */
+    const nextAdded = addedPhotos.filter(item => item.id !== photo.id);
+    if (!saveJSON(LS_ADDED, nextAdded)) {
+      setPhotoMsg("消せなかったよ");
+      updatePhotoControls();
+      return;
+    }
+    addedPhotos = nextAdded;
+  } else {
+    /* built-ins stay embedded in this file; "deleting" one hides it via
+       taehyun_hidden_v1, so it leaves the rotation and the anniversary
+       message moves on to the first remaining photo */
+    if (hiddenBuiltins.indexOf(photo.id) < 0) {
+      const nextHidden = hiddenBuiltins.concat(photo.id);
+      if (!saveJSON(LS_HIDDEN, nextHidden)) {
+        setPhotoMsg("消せなかったよ");
+        updatePhotoControls();
+        return;
+      }
+      hiddenBuiltins = nextHidden;
+    }
+  }
+  removePhotoFromShow(photo);
 });
 
 /* ---------- Korean conversion (on-device) ---------- */
